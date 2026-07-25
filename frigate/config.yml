@@ -1,0 +1,124 @@
+# =============================================================================
+# Frigate configuration — home security on a Mac
+# Tested against Frigate 0.17.2. Read docs/03-frigate-setup.md alongside this.
+#
+# EVERY commented WHY below is a mistake we actually hit. Don't remove them.
+# Search for "EDIT ME" to find the lines you must change for your camera.
+# =============================================================================
+
+# The schema version. MUST match your Frigate major.minor or Frigate tries to
+# migrate the file on boot. If the file is read-only it fails and silently boots
+# into "safe mode" with ZERO cameras. Keep this correct; mount the file writable.
+version: 0.17-0
+
+mqtt:
+  enabled: true
+  host: mosquitto      # service name from docker-compose.yml
+  port: 1883
+
+# --- Detector -----------------------------------------------------------------
+# Docker Desktop on macOS CANNOT reach the Apple Neural Engine or GPU, so object
+# detection runs on CPU. That is fine for 1–2 cameras at low fps. To keep CPU
+# sane we ALWAYS detect on the low-res sub-stream (see the camera block below).
+detectors:
+  cpu1:
+    type: cpu
+    num_threads: 3
+
+ffmpeg:
+  # RTSP-over-TCP preset. Most IP cameras are unreliable over UDP.
+  input_args: preset-rtsp-generic
+
+# Which object classes to track. Add "car" for driveways, "dog"/"cat" if wanted.
+objects:
+  track:
+    - person
+
+# --- Recording ----------------------------------------------------------------
+# NOTE: in 0.17 the old `record.retain` block was REMOVED. Using it makes the
+# whole config invalid -> safe mode. The valid keys are continuous/alerts/detections.
+record:
+  enabled: true
+  continuous:
+    days: 1          # keep 1 day of 24/7 footage (raise if you have disk)
+  alerts:
+    retain:
+      days: 7        # keep clips of "alert" events for a week
+  detections:
+    retain:
+      days: 7
+
+snapshots:
+  enabled: true
+  bounding_box: true
+  retain:
+    default: 7
+
+# =============================================================================
+# CAMERAS
+# =============================================================================
+cameras:
+  living_room:                              # EDIT ME: name each camera
+    ffmpeg:
+      inputs:
+        # ---- DETECT: the LOW-RES sub-stream. Cheap to decode + run AI on. ----
+        # EDIT ME: replace IP, and the path/credentials for YOUR camera.
+        # If your camera needs a login: rtsp://user:pass@IP:554/...
+        # Sub-stream vs main-stream path names vary by brand — confirm with
+        # ffprobe (see docs/02-find-your-camera.md). They can even be swapped.
+        - path: rtsp://192.168.1.100:554/stream0
+          input_args: preset-rtsp-generic
+          roles:
+            - detect
+        # ---- RECORD: the FULL-RES main stream. Sharp footage of the event. ----
+        - path: rtsp://192.168.1.100:554/stream1
+          input_args: preset-rtsp-generic
+          roles:
+            - record
+    detect:
+      enabled: true    # <-- CRITICAL. Defaults to FALSE in 0.17. Without this the
+                       #     detector never runs: motion fires but no person is ever
+                       #     detected, no events, no notifications. This one line cost
+                       #     us an hour. See docs/07-troubleshooting.md.
+      width: 640       # EDIT ME: match your sub-stream resolution (ffprobe it)
+      height: 480
+      fps: 5           # 5 fps is plenty for a person walking; keeps CPU low
+    # A zone is a polygon of "pixels that matter". Coordinates are in the DETECT
+    # resolution space (here 640x480). This starter covers most of the frame;
+    # draw a precise one in the UI (Settings -> Mask & Zone Editor) once running.
+    zones:
+      room:
+        coordinates: 0,480,640,480,640,120,0,120
+        objects:
+          - person
+
+# =============================================================================
+# OPTIONAL: LOCAL VISION-LLM LAYER  (needs a high-RAM Mac — see docs/05-*.md)
+# Uncomment this whole block AFTER basic detection + notifications work, and
+# AFTER you have Ollama running natively with a vision model pulled.
+# =============================================================================
+# semantic_search:
+#   enabled: true          # required so descriptions are embedded + searchable
+#
+# genai:
+#   provider: ollama
+#   base_url: http://host.docker.internal:11434   # Ollama runs on the Mac host,
+#                                                  # NOT in Docker (needs Metal GPU)
+#   model: qwen2.5-vl:7b   # vision-capable model; ~6–7 GB. Pull it first:
+#                          #   ollama pull qwen2.5-vl:7b
+#
+# objects:
+#   genai:
+#     enabled: true
+#     objects:
+#       - person
+#     # Describe intent, not appearance — better for spotting theft/loitering.
+#     prompt: >
+#       Analyze the sequence of images of the {label}. Describe what the person
+#       is doing and whether the behavior looks routine or suspicious (e.g.
+#       taking items, forcing entry, loitering). Be concise.
+#
+# review:
+#   genai:
+#     enabled: true         # built-in threat scoring: Level 0 normal / 1 suspicious
+#     alerts: true          # / 2 critical, using Frigate's security prompt

@@ -1,0 +1,76 @@
+# =============================================================================
+# Home security stack — all local, runs on a Mac with Docker Desktop.
+#   frigate   : RTSP ingest, motion + object detection, recording, web UI
+#   mosquitto : local MQTT broker (the event bus Frigate publishes to)
+#   ntfy      : self-hosted phone-push server
+#   notifier  : bridges Frigate person-events -> ntfy push (with snapshot)
+#
+# The local vision-LLM (Ollama) is intentionally NOT in this compose file:
+# it must run natively on the Mac to use the GPU. See docs/05-local-vision-llm.md.
+# =============================================================================
+
+services:
+  frigate:
+    container_name: frigate
+    image: ghcr.io/blakeblackshear/frigate:stable
+    restart: unless-stopped
+    shm_size: "256mb"          # frame buffers; raise ~128mb per extra camera
+    depends_on:
+      - mosquitto
+    volumes:
+      # NOT read-only: Frigate must be able to migrate the config on boot,
+      # otherwise it silently falls back to safe mode with no cameras.
+      - ./frigate/config.yml:/config/config.yml
+      - ./storage:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      # macOS gotcha: port 5000 is taken by the AirPlay Receiver, so we publish
+      # the UI on 5001. (Alternatively disable "AirPlay Receiver" in System
+      # Settings > General > AirDrop & Handoff.)
+      - "5001:5000"            # web UI (unauthenticated, local network only)
+      - "8971:8971"            # authenticated UI (self-signed TLS)
+      - "8554:8554"            # go2rtc RTSP restream (optional)
+
+  mosquitto:
+    container_name: mosquitto
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  ntfy:
+    container_name: ntfy
+    image: binwiederhier/ntfy
+    restart: unless-stopped
+    command: serve
+    environment:
+      # EDIT ME: set this to THIS Mac's LAN IP so the phone can load snapshots.
+      # Find it: System Settings > Wi-Fi > Details, or `ipconfig getifaddr en0`.
+      - NTFY_BASE_URL=http://192.168.1.50:8080
+      - NTFY_LISTEN_HTTP=:80
+      - NTFY_ATTACHMENT_CACHE_DIR=/var/cache/ntfy/attachments
+      - NTFY_BEHIND_PROXY=false
+    volumes:
+      - ./storage/ntfy-cache:/var/cache/ntfy
+    ports:
+      - "8080:80"             # phone subscribes at http://<mac-ip>:8080/<topic>
+
+  notifier:
+    container_name: notifier
+    build: ./notifier
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+      - ntfy
+    environment:
+      - MQTT_HOST=mosquitto
+      - FRIGATE_URL=http://frigate:5000
+      - NTFY_URL=http://ntfy:80
+      # EDIT ME: pick a long, hard-to-guess topic (anyone who knows it can read
+      # your alerts). Put the SAME value into the ntfy app on your phone.
+      - NTFY_TOPIC=CHANGE-ME-to-something-random-9x2f
+      - CAMERA=living_room     # must match a camera name in frigate/config.yml
+      - COOLDOWN_S=30          # min seconds between pushes (anti-spam)

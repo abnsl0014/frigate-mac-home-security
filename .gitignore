@@ -1,0 +1,21 @@
+# Runtime data — never commit
+storage/
+*.db
+*.db-shm
+*.db-wal
+model_cache/
+
+# Secrets / local overrides
+.env
+docker-compose.override.yml
+
+# Frigate may write a migrated copy / backups next to the config
+frigate/config.yml.bak
+frigate/*.backup
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
