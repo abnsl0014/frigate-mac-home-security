@@ -33,6 +33,16 @@ ffmpeg:
 objects:
   track:
     - person
+  genai:
+    enabled: true
+    use_snapshot: true
+    objects:
+      - person
+    prompt: >
+      DescribE what the person is doing. Focus on observable actions such as
+      walking, entering, leaving, standing, sitting, picking up, carrying, opening,
+      closing, or interacting with objects. Describe gender, clothing,
+      appearance. Be concise and factual.
 
 # --- Recording ----------------------------------------------------------------
 # NOTE: in 0.17 the old `record.retain` block was REMOVED. Using it makes the
@@ -81,7 +91,7 @@ cameras:
                        #     detected, no events, no notifications. This one line cost
                        #     us an hour. See docs/07-troubleshooting.md.
       width: 640       # EDIT ME: match your sub-stream resolution (ffprobe it)
-      height: 480
+      height: 360
       fps: 5           # 5 fps is plenty for a person walking; keeps CPU low
     # A zone is a polygon of "pixels that matter". Coordinates are in the DETECT
     # resolution space (here 640x480). This starter covers most of the frame;
@@ -93,32 +103,18 @@ cameras:
           - person
 
 # =============================================================================
-# OPTIONAL: LOCAL VISION-LLM LAYER  (needs a high-RAM Mac — see docs/05-*.md)
-# Uncomment this whole block AFTER basic detection + notifications work, and
-# AFTER you have Ollama running natively with a vision model pulled.
+# LOCAL VISION-LLM LAYER
 # =============================================================================
-# semantic_search:
-#   enabled: true          # required so descriptions are embedded + searchable
-#
-# genai:
-#   provider: ollama
-#   base_url: http://host.docker.internal:11434   # Ollama runs on the Mac host,
-#                                                  # NOT in Docker (needs Metal GPU)
-#   model: qwen2.5-vl:7b   # vision-capable model; ~6–7 GB. Pull it first:
-#                          #   ollama pull qwen2.5-vl:7b
-#
-# objects:
-#   genai:
-#     enabled: true
-#     objects:
-#       - person
-#     # Describe intent, not appearance — better for spotting theft/loitering.
-#     prompt: >
-#       Analyze the sequence of images of the {label}. Describe what the person
-#       is doing and whether the behavior looks routine or suspicious (e.g.
-#       taking items, forcing entry, loitering). Be concise.
-#
-# review:
-#   genai:
-#     enabled: true         # built-in threat scoring: Level 0 normal / 1 suspicious
-#     alerts: true          # / 2 critical, using Frigate's security prompt
+
+genai:
+  provider: ollama
+  base_url: http://host.docker.internal:11434
+  model: moondream
+
+review:
+  genai:
+    enabled: false
+    alerts: false
+    
+semantic_search:
+  enabled: false

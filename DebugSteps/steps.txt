@@ -1,0 +1,620 @@
+Absolutely. Now that your **Frigate + Ollama/Moondream + MQTT + notifier + ntfy** setup is working, you don't need to remember all the debugging commands.
+
+Here is the practical **“next time what do I run?” cheat sheet** for your Mac.
+
+## 🏠 Your setup
+
+```text
+IP Camera
+   ↓
+Frigate (Docker)
+   ↓
+Person detection
+   ↓
+Ollama + Moondream (Mac)
+   ↓
+AI description
+   ↓
+MQTT
+   ↓
+notifier (Docker)
+   ↓
+ntfy (Docker)
+   ↓
+📱 Phone
+```
+
+---
+
+# ⭐ Most important commands
+
+### 1. Start everything
+
+**Use this when you've restarted your Mac or stopped Docker.**
+
+```bash
+docker compose up -d
+```
+
+This starts:
+
+* Frigate
+* Mosquitto
+* ntfy
+* notifier
+
+Ollama is running **natively on your Mac**, so Docker Compose doesn't start it.
+
+---
+
+### 2. Check everything is running
+
+```bash
+docker compose ps
+```
+
+You want to see something like:
+
+```text
+frigate      Up
+mosquitto    Up
+ntfy         Up
+notifier     Up
+```
+
+Then check Ollama:
+
+```bash
+ollama ps
+```
+
+You should see:
+
+```text
+moondream:latest
+```
+
+### ⭐ This is your first check after a reboot.
+
+---
+
+# 📹 Frigate
+
+### Open Frigate
+
+In your browser:
+
+```text
+http://localhost:5001
+```
+
+Because your Mac is using port `5001 → 5000`.
+
+---
+
+### Check Frigate logs
+
+```bash
+docker compose logs --tail=100 frigate
+```
+
+Use this when:
+
+* Frigate isn't opening
+* camera isn't working
+* AI isn't working
+* something seems wrong
+
+---
+
+### Watch Frigate live logs
+
+```bash
+docker compose logs -f frigate
+```
+
+Press:
+
+```text
+Ctrl + C
+```
+
+to stop watching.
+
+---
+
+### Check specifically for AI
+
+This is one of the most useful commands:
+
+```bash
+docker compose logs --since=5m frigate | grep -iE "genai|ollama|moondream|description|context|error"
+```
+
+Use this when you're testing whether **Moondream is actually analyzing images**.
+
+A successful AI-related log may look like:
+
+```text
+frigate.genai.ollama
+```
+
+---
+
+# 🤖 Ollama / Moondream
+
+### Check whether Ollama is running
+
+```bash
+ollama ps
+```
+
+Use this when AI descriptions aren't appearing.
+
+---
+
+### See installed models
+
+```bash
+ollama list
+```
+
+You should have:
+
+```text
+moondream
+```
+
+---
+
+### Check Moondream configuration
+
+```bash
+ollama show moondream
+```
+
+Useful when you're checking:
+
+* model size
+* context length
+* vision capability
+* quantization
+
+Your current model is:
+
+```text
+1B
+Q4_0
+vision
+context 2048
+```
+
+---
+
+### Check Ollama directly
+
+```bash
+curl -s http://localhost:11434/api/tags
+```
+
+This confirms Ollama's API is alive.
+
+---
+
+### Check Docker → Ollama connection
+
+This is particularly useful because Ollama is running on the **Mac host**, while Frigate is in Docker:
+
+```bash
+docker compose exec frigate curl -s http://host.docker.internal:11434/api/tags
+```
+
+If this returns `moondream`, then:
+
+```text
+Frigate container
+       ↓
+host.docker.internal
+       ↓
+Ollama
+       ↓
+Moondream
+```
+
+is working.
+
+---
+
+# 🔔 Notifier
+
+### Watch notifications in real time
+
+```bash
+docker compose logs -f notifier
+```
+
+This is probably your **most useful command when testing notifications**.
+
+You should see:
+
+```text
+connected to MQTT
+subscribed to frigate/events
+subscribed to frigate/tracked_object_update
+person event...
+waiting for AI description...
+AI description received...
+sending notification...
+ntfy push successful: 200
+```
+
+That means the entire notification pipeline is working.
+
+---
+
+### Check notifier logs without following
+
+```bash
+docker compose logs --tail=100 notifier
+```
+
+---
+
+### Rebuild notifier
+
+**Only run this after changing `notifier/notify.py`.**
+
+```bash
+docker compose up -d --build notifier
+```
+
+For example, whenever we modify your Python notification code, use this.
+
+---
+
+# 📡 MQTT
+
+Normally you don't need to touch Mosquitto.
+
+Check it:
+
+```bash
+docker compose ps mosquitto
+```
+
+Check logs:
+
+```bash
+docker compose logs --tail=100 mosquitto
+```
+
+Use this only if the notifier says it can't connect to MQTT.
+
+---
+
+# 📱 ntfy
+
+### Check ntfy is running
+
+```bash
+docker compose ps ntfy
+```
+
+---
+
+### Test ntfy manually
+
+Your topic should be whatever you configured in `docker-compose.yml`.
+
+For example, if it's `home-security`:
+
+```bash
+curl -X POST \
+  -d "Test notification from Frigate" \
+  http://localhost:8080/home-security
+```
+
+If your phone receives it, ntfy is working.
+
+---
+
+### Open ntfy in browser
+
+```text
+http://localhost:8080
+```
+
+Useful for confirming your local ntfy server is accessible.
+
+---
+
+# 🧪 Test the camera/Frigate API
+
+### Check Frigate API
+
+```bash
+curl -s http://localhost:5001/api/version
+```
+
+If Frigate is healthy, you'll get version information.
+
+---
+
+### See recent events
+
+```bash
+curl -s "http://localhost:5001/api/events?limit=5" | python3 -m json.tool
+```
+
+This is useful for confirming:
+
+* person detected
+* event ID
+* camera
+* zones
+* AI description
+
+You already confirmed that the `description` appears here, so this is a great troubleshooting command.
+
+---
+
+### Look specifically for AI descriptions
+
+```bash
+curl -s "http://localhost:5001/api/events?limit=10" | grep -o '"description":[^,}]*'
+```
+
+Or use the full formatted output:
+
+```bash
+curl -s "http://localhost:5001/api/events?limit=1" | python3 -m json.tool
+```
+
+---
+
+# ⚙️ Configuration
+
+### Check your YAML
+
+```bash
+python3 -c "import yaml; yaml.safe_load(open('frigate/config.yml')); print('YAML OK')"
+```
+
+Run this **after editing `frigate/config.yml`**.
+
+If it says:
+
+```text
+YAML OK
+```
+
+the YAML syntax is valid.
+
+---
+
+### Check the actual config Frigate is using
+
+```bash
+curl -s http://localhost:5001/api/config > /tmp/frigate-config.json
+```
+
+Then:
+
+```bash
+python3 -m json.tool /tmp/frigate-config.json
+```
+
+This is useful because **valid YAML doesn't necessarily mean Frigate interpreted the configuration the way you intended**.
+
+---
+
+### Check GenAI configuration
+
+```bash
+python3 - <<'PY'
+import json
+
+d = json.load(open("/tmp/frigate-config.json"))
+
+print("GLOBAL GENAI:")
+print(json.dumps(d.get("genai"), indent=2))
+
+print("\nOBJECTS:")
+print(json.dumps(d.get("objects"), indent=2))
+PY
+```
+
+You should see:
+
+```text
+provider: ollama
+base_url: http://host.docker.internal:11434
+model: moondream
+```
+
+---
+
+# 🔄 After changing Frigate config
+
+Whenever you edit:
+
+```text
+frigate/config.yml
+```
+
+run:
+
+```bash
+docker compose up -d --force-recreate frigate
+```
+
+Then check:
+
+```bash
+docker compose logs --tail=100 frigate
+```
+
+And ideally:
+
+```bash
+docker compose logs --since=2m frigate | grep -iE "error|genai|ollama|moondream"
+```
+
+---
+
+# 🛠️ If something is broken
+
+### Check all containers
+
+```bash
+docker compose ps
+```
+
+### Restart everything
+
+```bash
+docker compose restart
+```
+
+This is a quick restart without rebuilding.
+
+---
+
+### Restart only Frigate
+
+```bash
+docker compose restart frigate
+```
+
+### Restart notifier
+
+```bash
+docker compose restart notifier
+```
+
+### Restart ntfy
+
+```bash
+docker compose restart ntfy
+```
+
+---
+
+# 🧹 If you changed code
+
+For `notifier/notify.py`:
+
+```bash
+docker compose up -d --build notifier
+```
+
+For `frigate/config.yml`:
+
+```bash
+docker compose up -d --force-recreate frigate
+```
+
+For `docker-compose.yml`:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+---
+
+# 🚨 Your emergency troubleshooting sequence
+
+If you come back tomorrow and say:
+
+> "My AI notifications aren't working."
+
+Don't start randomly changing things.
+
+Run these **in this exact order**:
+
+### 1️⃣ Is Docker running?
+
+```bash
+docker compose ps
+```
+
+### 2️⃣ Is Ollama running?
+
+```bash
+ollama ps
+```
+
+### 3️⃣ Can Docker see Ollama?
+
+```bash
+docker compose exec frigate curl -s http://host.docker.internal:11434/api/tags
+```
+
+### 4️⃣ Is Frigate running?
+
+```bash
+curl -s http://localhost:5001/api/version
+```
+
+### 5️⃣ Is Frigate generating AI descriptions?
+
+```bash
+docker compose logs --since=5m frigate | grep -iE "genai|ollama|moondream|description|context|error"
+```
+
+### 6️⃣ Is notifier receiving the AI description?
+
+```bash
+docker compose logs --since=5m notifier
+```
+
+### 7️⃣ Test ntfy independently
+
+```bash
+curl -X POST \
+  -d "Test notification from Frigate" \
+  http://localhost:8080/home-security
+```
+
+That sequence tells us **exactly which layer is broken**.
+
+---
+
+# 📋 Your "daily use" cheat sheet
+
+Honestly, you only need to remember these:
+
+| What you want                         | Command                                                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Start everything                      | `docker compose up -d`                                                                                       |
+| Check everything                      | `docker compose ps`                                                                                          |
+| Open Frigate                          | `http://localhost:5001`                                                                                      |
+| Check Ollama                          | `ollama ps`                                                                                                  |
+| Check AI                              | `docker compose logs --since=5m frigate \| grep -iE "genai\|ollama\|moondream\|description\|context\|error"` |
+| Watch notifications                   | `docker compose logs -f notifier`                                                                            |
+| Check recent events                   | `curl -s "http://localhost:5001/api/events?limit=5" \| python3 -m json.tool`                                 |
+| Restart everything                    | `docker compose restart`                                                                                     |
+| Rebuild notifier after Python changes | `docker compose up -d --build notifier`                                                                      |
+| Recreate Frigate after config changes | `docker compose up -d --force-recreate frigate`                                                              |
+| Test ntfy                             | `curl -X POST -d "Test notification" http://localhost:8080/home-security`                                    |
+
+## ⭐ After a Mac reboot
+
+You can simply do:
+
+```bash
+cd ~/frigate-mac-home-security
+docker compose up -d
+ollama ps
+docker compose ps
+```
+
+Then open:
+
+```text
+http://localhost:5001
+```
+
+That's it. **You should not need to run the diagnostic commands unless something isn't working.**
+
+And one thing I would **not** do routinely: don't run `docker compose down` just to "start fresh." It isn't necessary for normal use. Use `up -d`, `restart`, or the specific recreate/build command when you've changed something.

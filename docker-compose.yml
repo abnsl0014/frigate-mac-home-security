@@ -71,6 +71,6 @@ services:
       - NTFY_URL=http://ntfy:80
       # EDIT ME: pick a long, hard-to-guess topic (anyone who knows it can read
       # your alerts). Put the SAME value into the ntfy app on your phone.
-      - NTFY_TOPIC=CHANGE-ME-to-something-random-9x2f
+      - NTFY_TOPIC=home-security
       - CAMERA=living_room     # must match a camera name in frigate/config.yml
       - COOLDOWN_S=30          # min seconds between pushes (anti-spam)
